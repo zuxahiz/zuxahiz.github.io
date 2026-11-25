@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown + Mermaid 离线预览</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  :root {
+    --hdr-size: 12px;   /* 标题头字号 */
+    --src-size: 14px;   /* 编辑区字号 */
+    --pv-size: 16px;    /* 预览区字号 */
+    --pv-pad: 32px;     /* 预览区内边距 */
+  }
+
+  header {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 10px; background: #1f2328; color: #eee;
+  }
+  body.compact header { padding: 1px 10px; }
+  header h1 { font-size: var(--hdr-size); margin: 0; font-weight: 600; }
+  body.compact header h1 { font-size: calc(var(--hdr-size) - 2px); }
+  header button {
+    background: #30363d; color: #eee; border: 1px solid #444c56;
+    border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer;
+  }
+  header button:hover { background: #3d444d; }
+  header .hint { margin-left: auto; font-size: 11px; color: #8b949e; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pane + .pane { border-left: 1px solid #d0d7de; }
+  .pane-label {
+    padding: 4px 12px; font-size: 12px; color: #666;
+    background: #f6f8fa; border-bottom: 1px solid #d0d7de;
+  }
+
+  #src {
+    flex: 1; width: 100%; resize: none; border: 0; outline: none;
+    padding: 16px; font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: var(--src-size); line-height: 1.6; tab-size: 4; background: #fff; color: #24292f;
+  }
+
+  #preview { flex: 1; overflow: auto; padding: var(--pv-pad); background: #fff; line-height: 1.7; font-size: var(--pv-size); }
+  #preview > :first-child { margin-top: 0; }
+  #preview h1, #preview h2 { border-bottom: 1px solid #e1e4e8; padding-bottom: .3em; }
+  #preview code {
+    background: #f0f1f3; padding: .2em .4em; border-radius: 4px;
+    font-family: ui-monospace, Consolas, monospace; font-size: .9em;
+  }
+  #preview pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow: auto; }
+  #preview pre code { background: none; padding: 0; }
+  #preview blockquote { margin: 0; padding-left: 14px; border-left: 4px solid #d0d7de; color: #57606a; }
+  #preview table { border-collapse: collapse; margin: 12px 0; }
+  #preview th, #preview td { border: 1px solid #d0d7de; padding: 6px 13px; }
+  #preview th { background: #f6f8fa; }
+  #preview img { max-width: 100%; }
+  #preview .mermaid { margin: 16px 0; text-align: center; }
+  #preview .mermaid-error { color: #cf222e; background: #fff5f5; border: 1px solid #ffc1c0; padding: 10px; border-radius: 6px; white-space: pre-wrap; font-family: monospace; }
+
+  #settings {
+    position: fixed; top: 0; right: 0; z-index: 10;
+    margin: 36px 8px 0 0; background: #fff; border: 1px solid #d0d7de;
+    border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 12px 14px;
+    font-size: 13px; min-width: 180px;
+  }
+  #settings label { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  #settings button { background: none; border: 0; cursor: pointer; font-size: 13px; color: #57606a; padding: 2px; }
+  #settings .reset { width: 100%; margin-top: 6px; padding: 4px 8px; background: #f0f1f3; border: 1px solid #d0d7de; border-radius: 6px; cursor: pointer; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Markdown + Mermaid 预览</h1>
+  <button id="openBtn">打开文件…</button>
+  <input type="file" id="fileInput" accept=".md,.markdown,.txt,.mmd" hidden>
+  <span class="hint">完全离线 · 左侧编辑，右侧实时预览</span>
+  <button id="saveBtn" title="保存文件">💾 保存</button>
+  <button id="settingsBtn" title="设置">⚙</button>
+</header>
+<div id="settings" hidden>
+  <label><input type="checkbox" id="optCompact"> 紧凑标题头</label>
+  <label>标题字号
+    <select id="optHdr">
+      <option>10</option><option>11</option><option selected>12</option><option>13</option>
+      <option>14</option><option>15</option><option>16</option><option>18</option>
+      <option>20</option><option>22</option>
+    </select>px</label>
+  <label>编辑区字号
+    <select id="optSrc">
+      <option>10</option><option>11</option><option>12</option><option>13</option>
+      <option selected>14</option><option>15</option><option>16</option><option>17</option>
+      <option>18</option><option>20</option><option>22</option><option>24</option>
+    </select>px</label>
+  <label>预览区字号
+    <select id="optPv">
+      <option>12</option><option>13</option><option>14</option><option>15</option>
+      <option selected>16</option><option>17</option><option>18</option><option>19</option>
+      <option>20</option><option>22</option><option>24</option><option>26</option>
+    </select>px</label>
+  <label>预览区内边距
+    <select id="optPad">
+      <option>8</option><option>12</option><option>16</option><option>24</option>
+      <option>32</option><option>48</option><option>64</option><option>96</option>
+    </select>px</label>
+  <label><input type="checkbox" id="optSync"> 左右同步滚动</label>
+  <button class="reset" id="resetBtn">恢复默认</button>
+</div>
+<main>
+  <div class="pane">
+    <div class="pane-label">源文件（Markdown）</div>
+    <textarea id="src" spellcheck="false"></textarea>
+  </div>
+  <div class="pane">
+    <div class="pane-label">预览</div>
+    <div id="preview"></div>
+  </div>
+</main>
+
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/mermaid.min.js"></script>
+<script>
+"use strict";
+
+mermaid.initialize({ startOnLoad: false, securityLevel: "loose", theme: "default" });
+
+const src = document.getElementById("src");
+const preview = document.getElementById("preview");
+
+// 设置（localStorage 持久化）
+const S = {
+  compact: false, hdr: 12, src: 14, pv: 16, pad: 32, sync: true
+};
+const opt = {
+  compact: document.getElementById("optCompact"),
+  hdr: document.getElementById("optHdr"),
+  src: document.getElementById("optSrc"),
+  pv: document.getElementById("optPv"),
+  pad: document.getElementById("optPad"),
+  sync: document.getElementById("optSync")
+};
+function applySettings() {
+  document.body.classList.toggle("compact", S.compact);
+  const r = document.documentElement.style;
+  r.setProperty("--hdr-size", S.hdr + "px");
+  r.setProperty("--src-size", S.src + "px");
+  r.setProperty("--pv-size", S.pv + "px");
+  r.setProperty("--pv-pad", S.pad + "px");
+}
+function saveSettings() {
+  opt.compact.checked = S.compact;
+  opt.hdr.value = S.hdr;
+  opt.src.value = S.src;
+  opt.pv.value = S.pv;
+  opt.pad.value = S.pad;
+  opt.sync.checked = S.sync;
+  localStorage.setItem("mmp-settings", JSON.stringify(S));
+  applySettings();
+}
+["compact", "hdr", "src", "pv", "pad", "sync"].forEach(k => {
+  opt[k].addEventListener("change", () => {
+    S[k] = (k === "compact" || k === "sync") ? opt[k].checked : Number(opt[k].value);
+    saveSettings();
+  });
+});
+try { Object.assign(S, JSON.parse(localStorage.getItem("mmp-settings") || "{}")); } catch (e) {}
+saveSettings();
+
+// 行级映射：预览区每个顶级块元素 ↔ 源码起始行号（用于精确同步滚动）
+// marked 的 token.raw 是词法器实际消费的源文本，累计偏移即可得到精确行号
+let lineMap = []; // { el, line }
+function blockLines(text) {
+  const tokens = marked.lexer(text);
+  let pos = 0;
+  const lines = [];
+  for (const t of tokens) {
+    if (t.type !== "space") {
+      lines.push((text.slice(0, pos).match(/\n/g) || []).length);
+      pos += (typeof t.raw === "string" ? t.raw : "").length;
+    } else {
+      pos += (typeof t.raw === "string" ? t.raw : "").length;
+    }
+  }
+  return lines;
+}
+function buildLineMap() {
+  lineMap = [];
+  const els = [...preview.children].filter(n => n.nodeType === 1);
+  if (!els.length) return;
+  let lines;
+  try { lines = blockLines(src.value); } catch (e) { return; }
+  if (!lines.length) return;
+  if (lines.length === els.length) {
+    for (let i = 0; i < els.length; i++) lineMap.push({ el: els[i], line: lines[i] });
+    return;
+  }
+  // 数量不一致（如 html 块渲染出多个元素）：在已知行号间线性插值，漂移限制在局部
+  const per = (lines.length - 1) / Math.max(1, els.length - 1);
+  for (let i = 0; i < els.length; i++) {
+    const p = i * per, lo = Math.floor(p);
+    const a = lines[lo], b = lines[Math.min(lo + 1, lines.length - 1)];
+    lineMap.push({ el: els[i], line: Math.round(a + (p - lo) * (b - a)) });
+  }
+}
+function relTop(el) {
+  return el.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop;
+}
+
+// 精确同步滚动：按行号对齐，而非比例换算
+const TOP_MARGIN = 24;
+let programmatic = { el: null, top: -1 }; // 记录程序设置的滚动，避免反馈循环
+function applySync(el, target) {
+  if (Math.abs(target - el.scrollTop) <= 2) return;
+  programmatic = { el, top: target };
+  el.scrollTop = target;
+}
+function isProgrammatic(el) {
+  if (programmatic.el !== el) return false;
+  const isIt = Math.abs(el.scrollTop - programmatic.top) < 2;
+  programmatic.el = null;
+  return isIt;
+}
+function srcScrollToPreview() {
+  if (!S.sync || isProgrammatic(src)) return;
+  if (!lineMap.length) return;
+  const lh = parseFloat(getComputedStyle(src).lineHeight) || 22;
+  const line = Math.floor(src.scrollTop / lh);
+  // 二分：第一个起始行 >= 可视首行的元素
+  let lo = 0, hi = lineMap.length - 1, idx = lineMap.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineMap[mid].line >= line) { idx = mid; hi = mid - 1; }
+    else lo = mid + 1;
+  }
+  applySync(preview, relTop(lineMap[idx].el) - TOP_MARGIN);
+}
+function previewScrollToSrc() {
+  if (!S.sync || isProgrammatic(preview)) return;
+  if (!lineMap.length) return;
+  // 最后一个 top <= 可视首行的元素
+  let idx = 0;
+  for (let i = 0; i < lineMap.length; i++) {
+    if (relTop(lineMap[i].el) <= preview.scrollTop + TOP_MARGIN) idx = i;
+    else break;
+  }
+  const lh = parseFloat(getComputedStyle(src).lineHeight) || 22;
+  applySync(src, lineMap[idx].line * lh - 4);
+}
+src.addEventListener("scroll", srcScrollToPreview);
+preview.addEventListener("scroll", previewScrollToSrc);
+// 字号变化改变行高时重建映射
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(buildLineMap).observe(preview);
+}
+
+const settings = document.getElementById("settings");
+document.getElementById("settingsBtn").addEventListener("click", () => {
+  settings.hidden = !settings.hidden;
+});
+document.getElementById("resetBtn").addEventListener("click", () => {
+  S.compact = false; S.hdr = 12; S.src = 14; S.pv = 16; S.pad = 32; S.sync = true;
+  saveSettings();
+});
+
+// 保存：优先 File System Access（覆盖写回原文件），否则回退为下载
+let docHandle = null;
+document.getElementById("saveBtn").addEventListener("click", async () => {
+  const data = new Blob([src.value], { type: "text/markdown" });
+  try {
+    if (!window.showSaveFilePicker) throw new Error("no-fsap");
+    if (!docHandle) {
+      docHandle = await window.showSaveFilePicker({
+        suggestedName: "document.md",
+        types: [{ description: "Markdown", accept: { "text/markdown": [".md"] } }]
+      });
+    }
+    const w = await docHandle.createWritable();
+    await w.write(data);
+    await w.close();
+  } catch (err) {
+    if (err && err.name === "AbortError") return; // 用户取消
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(data);
+    a.download = "document.md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+});
+
+// 把 ```mermaid 代码块转成占位 div，其余交给 marked 处理
+const mermaidPlaceholders = [];
+marked.use({
+  renderer: {
+    code(code, infostring) {
+      const lang = (infostring || "").trim();
+      if (lang === "mermaid") {
+        const idx = mermaidPlaceholders.push(code) - 1;
+        return '<div class="mermaid-slot" data-idx="' + idx + '"></div>';
+      }
+      const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return "<pre><code" + (lang ? ' class="language-' + lang + '"' : "") + ">" + escaped + "</code></pre>";
+    }
+  }
+});
+
+let renderSeq = 0;
+
+async function render() {
+  const seq = ++renderSeq;
+  mermaidPlaceholders.length = 0;
+  lineMap = []; // 立即失效旧映射（新元素还没就位），避免异步窗口内滚到错误位置
+  preview.innerHTML = marked.parse(src.value);
+
+  const slots = preview.querySelectorAll(".mermaid-slot");
+  for (const slot of slots) {
+    const text = mermaidPlaceholders[Number(slot.dataset.idx)];
+    if (!text) continue;
+    try {
+      const { svg } = await mermaid.render("mmd-" + seq + "-" + slot.dataset.idx, text);
+      if (seq !== renderSeq) continue; // 用户已再次编辑，丢弃过期结果
+      slot.outerHTML = '<div class="mermaid">' + svg + "</div>";
+    } catch (err) {
+      if (seq !== renderSeq) continue;
+      const box = document.createElement("div");
+      box.className = "mermaid-error";
+      box.textContent = "Mermaid 语法错误：\n" + (err && err.message ? err.message : err);
+      slot.replaceWith(box);
+    }
+  }
+  if (seq === renderSeq) buildLineMap();
+}
+
+let timer = null;
+src.addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(render, 200);
+});
+
+// 打开本地文件（file:// 下读取本地文件需要用户手动选择，浏览器限制）
+const fileInput = document.getElementById("fileInput");
+document.getElementById("openBtn").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { src.value = reader.result; render(); };
+  reader.readAsText(file);
+});
+
+// 拖入文件
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = () => { src.value = reader.result; render(); };
+    reader.readAsText(file);
+  }
+});
+
+// 默认示例
+src.value = [
+  "# Markdown + Mermaid 预览示例",
+  "",
+  "左侧编辑 Markdown，右侧实时预览。支持 ```mermaid 代码块。",
+  "",
+  "## 流程图",
+  "",
+  "```mermaid",
+  "flowchart TD",
+  "    A[开始] --> B{判断}",
+  "    B -->|是| C[处理]",
+  "    B -->|否| D[结束]",
+  "    C --> D",
+  "```",
+  "",
+  "## 时序图",
+  "",
+  "```mermaid",
+  "sequenceDiagram",
+  "    Alice->>Bob: 你好",
+  "    Bob-->>Alice: 收到",
+  "```",
+  "",
+  "## 其他语法",
+  "",
+  "- 列表项 1",
+  "- 列表项 2",
+  "",
+  "> 引用文字",
+  "",
+  "1. 有序项",
+  "2. 有序项",
+  "",
+  "`inline code` 与 **加粗**、*斜体*。",
+  "",
+  "```js",
+  "function hello() {",
+  "    console.log('hello');",
+  "}",
+  "```",
+  "",
+  "| 表头 1 | 表头 2 |",
+  "| --- | --- |",
+  "| 内容 | 内容 |"
+].join("\n");
+
+render();
+</script>
+</body>
+</html>
