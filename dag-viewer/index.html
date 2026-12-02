@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DAG 查看器</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    display: flex; flex-direction: column;
+    font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #f5f6f8; color: #24292f;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 16px; background: #24292f; color: #fff;
+    flex: none;
+  }
+  header h1 { font-size: 16px; font-weight: 600; margin-right: 8px; }
+  header button {
+    padding: 5px 12px; border: 1px solid #57606a; border-radius: 6px;
+    background: #21262d; color: #fff; cursor: pointer; font-size: 13px;
+  }
+  header button:hover { background: #30363d; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #sidebar {
+    width: 240px; flex: none; overflow-y: auto; background: #fff;
+    border-right: 1px solid #d0d7de; padding: 8px 0;
+  }
+  #sidebar.hidden { display: none; }
+  #dirName { padding: 4px 14px 8px; font-weight: 600; font-size: 13px; color: #57606a; }
+  #fileList { list-style: none; }
+  #fileList li {
+    padding: 5px 14px; cursor: pointer; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; font-size: 13px;
+  }
+  #fileList li:hover { background: #f3f4f6; }
+  #fileList li.active { background: #ddf4ff; color: #0969da; font-weight: 600; }
+  #stage { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #toolbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 12px; background: #fff; border-bottom: 1px solid #d0d7de;
+    flex: none;
+  }
+  #toolbar button {
+    padding: 3px 10px; border: 1px solid #d0d7de; border-radius: 6px;
+    background: #fff; cursor: pointer; font-size: 13px;
+  }
+  #toolbar button:hover { background: #f3f4f6; }
+  #toolbar select {
+    padding: 3px 6px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff;
+  }
+  #fileName { font-weight: 600; font-size: 13px; margin-right: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+  #stats { margin-left: auto; color: #57606a; font-size: 12px; flex: none; }
+  #canvas {
+    flex: 1; position: relative; overflow: hidden;
+    background-color: #fafbfc;
+    background-image: radial-gradient(#d0d7de 1px, transparent 1px);
+    background-size: 22px 22px;
+    cursor: grab;
+  }
+  #canvas.panning { cursor: grabbing; }
+  #viewport { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  #svgHolder { display: inline-block; }
+  #svgHolder svg { display: block; box-shadow: 0 1px 4px rgba(0,0,0,.15); background: #fff; }
+  #empty, #error {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    color: #57606a; padding: 24px;
+  }
+  #empty .big { font-size: 40px; margin-bottom: 12px; }
+  #error { display: none; color: #cf222e; }
+  #error pre {
+    margin-top: 12px; max-width: 90%; max-height: 40vh; overflow: auto;
+    background: #fff1f0; border: 1px solid #ffc2c0; border-radius: 6px;
+    padding: 10px; font-size: 12px; text-align: left; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>DAG 查看器</h1>
+  <button id="btnDir">打开文件夹</button>
+  <button id="btnFile">打开文件</button>
+  <button id="btnSample">示例</button>
+  <input type="file" id="fileInput" hidden>
+</header>
+<div id="main">
+  <aside id="sidebar" class="hidden">
+    <div id="dirName"></div>
+    <ul id="fileList"></ul>
+  </aside>
+  <section id="stage">
+    <div id="toolbar">
+      <span id="fileName"></span>
+      <select id="engine" title="布局引擎">
+        <option value="dot" selected>dot（分层）</option>
+        <option value="neato">neato（力导向）</option>
+        <option value="fdp">fdp</option>
+        <option value="sfdp">sfdp</option>
+        <option value="twopi">twopi（径向）</option>
+        <option value="circo">circo（环形）</option>
+        <option value="patchwork">patchwork</option>
+        <option value="osage">osage</option>
+      </select>
+      <button id="btnZoomIn" title="放大">＋</button>
+      <button id="btnZoomOut" title="缩小">－</button>
+      <button id="btnFit" title="适应窗口">适应</button>
+      <span id="stats"></span>
+    </div>
+    <div id="canvas">
+      <div id="viewport"><div id="svgHolder"></div></div>
+      <div id="empty">
+        <div class="big">📊</div>
+        <div>拖拽 Graphviz DOT 文件到此处，或点击上方按钮打开</div>
+      </div>
+      <div id="error"><div><b>渲染失败</b></div><pre id="errorMsg"></pre></div>
+    </div>
+  </section>
+</div>
+
+<script src="./vendor/graphviz.js"></script>
+<script type="module">
+const { Graphviz } = globalThis.__gv_export;
+
+
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), viewport = $('viewport'), holder = $('svgHolder');
+
+let gv = null;
+const ensureGV = () => gv || (gv = Graphviz.load());
+
+/* ---------- 视图变换（平移/缩放） ---------- */
+let view = { x: 40, y: 40, k: 1 };
+const applyView = () => {
+  viewport.style.transform =
+    `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+};
+const setZoom = k => {
+  k = Math.min(8, Math.max(0.02, k));
+  const r = canvas.getBoundingClientRect();
+  zoomAt(r.width / 2, r.height / 2, k);
+};
+const zoomAt = (mx, my, k) => {
+  view.x = mx - (mx - view.x) * (k / view.k);
+  view.y = my - (my - view.y) * (k / view.k);
+  view.k = k;
+  applyView();
+};
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top,
+    view.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+}, { passive: false });
+
+let pan = null;
+canvas.addEventListener('pointerdown', e => {
+  pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+  canvas.classList.add('panning');
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!pan) return;
+  view.x = pan.vx + (e.clientX - pan.x);
+  view.y = pan.vy + (e.clientY - pan.y);
+  applyView();
+});
+canvas.addEventListener('pointerup', () => {
+  pan = null;
+  canvas.classList.remove('panning');
+});
+
+function fit() {
+  const el = holder.firstElementChild;
+  if (!el) return;
+  // SVG 实际渲染尺寸（Graphviz 输出的 width/height 是 pt，1pt=4/3px，
+  // clientWidth/Height 是真实 CSS px；仅在 jsdom/无布局时回退到属性值）
+  const w = el.clientWidth || parseFloat(el.getAttribute('width')) * 4 / 3;
+  const h = el.clientHeight || parseFloat(el.getAttribute('height')) * 4 / 3;
+  if (!w || !h) return;
+  const r = canvas.getBoundingClientRect();
+  const k = Math.min(2, Math.min(r.width / w, r.height / h) * 0.95);
+  view.k = k;
+  view.x = (r.width - w * k) / 2;
+  view.y = (r.height - h * k) / 2;
+  applyView();
+}
+
+/* ---------- 渲染 ---------- */
+let lastSource = '';
+async function render(source, name) {
+  $('error').style.display = 'none';
+  $('empty').style.display = 'none';
+  $('fileName').textContent = name;
+  $('stats').textContent = '渲染中…';
+  const t0 = performance.now();
+  try {
+    const g = await ensureGV();
+    const svg = g.layout(source, 'svg', $('engine').value);
+    holder.innerHTML = svg;
+    let stats = `${(performance.now() - t0).toFixed(0)} ms`;
+    try {
+      const graph = g.read(source);
+      stats += ` · ${graph.nodeCount()} 节点 / ${graph.edgeCount()} 边`;
+    } catch {}
+    stats += ` · ${$('engine').value}`;
+    $('stats').textContent = stats;
+    fit();
+  } catch (err) {
+    holder.innerHTML = '';
+    $('stats').textContent = '';
+    $('errorMsg').textContent = String(err && err.message || err);
+    $('error').style.display = 'flex';
+  }
+}
+
+/* ---------- 文件来源 ---------- */
+async function renderFile(file) {
+  lastSource = await file.text();
+  render(lastSource, file.name);
+}
+$('fileInput').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (f) await renderFile(f);
+  e.target.value = '';
+});
+$('btnFile').addEventListener('click', () => $('fileInput').click());
+
+async function openDir() {
+  if (!window.showDirectoryPicker) {
+    alert('当前浏览器不支持文件夹选择（需 Chrome/Edge），请用"打开文件"。');
+    return;
+  }
+  const dir = await window.showDirectoryPicker();
+  $('dirName').textContent = dir.name;
+  $('sidebar').classList.remove('hidden');
+  const list = $('fileList');
+  list.innerHTML = '';
+  const names = [];
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === 'file') names.push(name);
+  }
+  names.sort((a, b) => a.localeCompare(b, 'zh'));
+  const files = names.slice(0, 2000);
+  for (const name of files) {
+    const li = document.createElement('li');
+    li.textContent = name;
+    li.title = name;
+    li.addEventListener('click', async () => {
+      list.querySelector('.active')?.classList.remove('active');
+      li.classList.add('active');
+      renderFile(await (await dir.getFileHandle(name)).getFile());
+    });
+    list.appendChild(li);
+  }
+  if (!files.length) {
+    const li = document.createElement('li');
+    li.textContent = '（空目录）';
+    li.style.color = '#8c959f';
+    list.appendChild(li);
+  }
+  // 自动打开第一个疑似 DOT 文件
+  const first = names.find(n => /\.(dot|gv|digraph|txt|gml)$/i.test(n)) || names[0];
+  if (first) {
+    const li = [...list.children].find(c => c.textContent === first);
+    if (li) li.click();
+  }
+}
+$('btnDir').addEventListener('click', openDir);
+
+$('engine').addEventListener('change', () => {
+  lastSource && render(lastSource, $('fileName').textContent);
+});
+$('btnZoomIn').addEventListener('click', () => setZoom(view.k * 1.25));
+$('btnZoomOut').addEventListener('click', () => setZoom(view.k / 1.25));
+$('btnFit').addEventListener('click', fit);
+$('btnSample').addEventListener('click', () => renderFileText(SAMPLE, '示例.dot'));
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) renderFile(f);
+});
+window.addEventListener('dragover', e => e.preventDefault());
+function renderFileText(source, name) {
+  lastSource = source;
+  render(source, name);
+}
+
+const SAMPLE = `digraph pipeline {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fillcolor="#e8f0fe", fontname="sans-serif"];
+  { rank=same; 下载 [fillcolor="#fce8e6"]; 解压 [fillcolor="#fce8e6"] }
+  下载 -> 解压
+  解压 -> 校验
+  校验 -> 构建
+  校验 -> 文档
+  构建 -> 测试
+  构建 -> 打包
+  测试 -> 打包
+  打包 -> 发布 [shape=ellipse, fillcolor="#e6f4ea"]
+  subgraph cluster_ci {
+    label="CI"; style=dashed; color="#8c959f";
+    测试; 打包
+  }
+}`;
+</script>
+</body>
+</html>
