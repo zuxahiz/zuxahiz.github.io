@@ -5,55 +5,89 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DAG 查看器</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; }
   body {
     display: flex; flex-direction: column;
-    font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    background: #f5f6f8; color: #24292f;
+    font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  :root {
+    --border: #d0d7de;
+    --text: #24292f;
+    --text-muted: #6e7781;
+    --bg-soft: #f6f8fa;
+    --btn-hover: #3d444d;
   }
   header {
-    display: flex; align-items: center; gap: 12px;
-    padding: 8px 16px; background: #24292f; color: #fff;
-    flex: none;
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 10px; background: #1f2328; color: #eee;
   }
-  header h1 { font-size: 16px; font-weight: 600; margin-right: 8px; }
+  header h1 { font-size: 13px; font-weight: 600; }
+  #fileName {
+    font-size: 11px; color: #8b949e; max-width: 180px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   header button {
-    padding: 5px 12px; border: 1px solid #57606a; border-radius: 6px;
-    background: #21262d; color: #fff; cursor: pointer; font-size: 13px;
+    background: #30363d; color: #eee; border: 1px solid #444c56;
+    border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer;
   }
-  header button:hover { background: #30363d; }
-  #main { flex: 1; display: flex; min-height: 0; }
+  header button:hover { background: var(--btn-hover); }
+  header select {
+    background: #30363d; color: #eee; border: 1px solid #444c56;
+    border-radius: 4px; padding: 2px 4px; font-size: 12px;
+  }
+  header .hint { margin-left: auto; font-size: 11px; color: #8b949e; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
   #sidebar {
-    width: 240px; flex: none; overflow-y: auto; background: #fff;
-    border-right: 1px solid #d0d7de; padding: 8px 0;
+    width: 220px; flex: none; overflow-y: auto; background: var(--bg-soft);
+    border-right: 1px solid var(--border); padding: 8px 0; color: var(--text);
   }
   #sidebar.hidden { display: none; }
-  #dirName { padding: 4px 14px 8px; font-weight: 600; font-size: 13px; color: #57606a; }
+  #dirName { padding: 4px 14px 8px; font-weight: 600; font-size: 13px; color: var(--text-muted); }
   #fileList { list-style: none; }
   #fileList li {
     padding: 5px 14px; cursor: pointer; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; font-size: 13px;
   }
-  #fileList li:hover { background: #f3f4f6; }
+  #fileList li:hover { background: rgba(0,0,0,.06); }
   #fileList li.active { background: #ddf4ff; color: #0969da; font-weight: 600; }
-  #stage { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  #toolbar {
-    display: flex; align-items: center; gap: 6px;
-    padding: 6px 12px; background: #fff; border-bottom: 1px solid #d0d7de;
-    flex: none;
+
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pane + .pane { border-left: 1px solid var(--border); }
+  .pane-label {
+    padding: 4px 12px; font-size: 12px; color: var(--text-muted);
+    background: var(--bg-soft); border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; gap: 8px;
   }
-  #toolbar button {
-    padding: 3px 10px; border: 1px solid #d0d7de; border-radius: 6px;
-    background: #fff; cursor: pointer; font-size: 13px;
+  .pane-label .stats { color: var(--text-muted); opacity: .8; margin-left: auto; }
+  .pane-label .minBtn {
+    background: none; border: 1px solid transparent; color: var(--text-muted);
+    border-radius: 4px; cursor: pointer; font-size: 12px; line-height: 1;
+    width: 26px; height: 20px; padding: 0; flex: none;
   }
-  #toolbar button:hover { background: #f3f4f6; }
-  #toolbar select {
-    padding: 3px 6px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff;
+  .pane-label .minBtn:hover { background: #fff; border-color: var(--border); color: var(--text); }
+  .pane-label .min-txt { display: none; }
+  .pane.minimized { flex: 0 0 34px; }
+  .pane.minimized > :not(.pane-label) { display: none; }
+  .pane.minimized .pane-label {
+    flex: 1; flex-direction: column; align-items: center; justify-content: flex-start;
+    gap: 8px; padding: 6px 0;
   }
-  #fileName { font-weight: 600; font-size: 13px; margin-right: 6px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
-  #stats { margin-left: auto; color: #57606a; font-size: 12px; flex: none; }
+  .pane.minimized .pane-label .full, .pane.minimized .pane-label .stats { display: none; }
+  .pane.minimized .pane-label .min-txt {
+    display: inline; writing-mode: vertical-rl; letter-spacing: 2px;
+    font-size: 12px; color: var(--text-muted);
+  }
+
+  #src {
+    flex: 1; width: 100%; resize: none; border: 0; outline: none;
+    padding: 16px; font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 14px; line-height: 1.6; tab-size: 4;
+    background: #fff; color: var(--text);
+  }
+
   #canvas {
     flex: 1; position: relative; overflow: hidden;
     background-color: #fafbfc;
@@ -68,66 +102,84 @@
   #empty, #error {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center;
-    color: #57606a; padding: 24px;
+    color: var(--text-muted); padding: 24px; pointer-events: none;
   }
   #empty .big { font-size: 40px; margin-bottom: 12px; }
   #error { display: none; color: #cf222e; }
   #error pre {
     margin-top: 12px; max-width: 90%; max-height: 40vh; overflow: auto;
-    background: #fff1f0; border: 1px solid #ffc2c0; border-radius: 6px;
+    background: #fff5f5; border: 1px solid #ffc1c0; border-radius: 6px;
     padding: 10px; font-size: 12px; text-align: left; white-space: pre-wrap;
+  }
+
+  @media (max-width: 860px) {
+    main { flex-direction: column; }
+    .pane { min-height: 45vh; }
+    .pane + .pane { border-left: 0; border-top: 1px solid var(--border); }
+    header .hint { display: none; }
   }
 </style>
 </head>
 <body>
 <header>
   <h1>DAG 查看器</h1>
-  <button id="btnDir">打开文件夹</button>
-  <button id="btnFile">打开文件</button>
-  <button id="btnSample">示例</button>
+  <span id="fileName" title=""></span>
+  <button id="btnFile" title="打开文件 (Ctrl+O)">打开</button>
   <input type="file" id="fileInput" hidden>
+  <button id="btnDir">打开文件夹</button>
+  <button id="btnSample">示例</button>
+  <select id="engine" title="布局引擎">
+    <option value="dot" selected>dot</option>
+    <option value="neato">neato</option>
+    <option value="fdp">fdp</option>
+    <option value="sfdp">sfdp</option>
+    <option value="twopi">twopi</option>
+    <option value="circo">circo</option>
+    <option value="patchwork">patchwork</option>
+    <option value="osage">osage</option>
+  </select>
+  <button id="btnZoomIn" title="放大">＋</button>
+  <button id="btnZoomOut" title="缩小">－</button>
+  <button id="btnFit" title="适应窗口">适应</button>
+  <span class="hint">纯前端 · 左侧编辑，右侧实时渲染</span>
 </header>
-<div id="main">
+<main>
   <aside id="sidebar" class="hidden">
     <div id="dirName"></div>
     <ul id="fileList"></ul>
   </aside>
-  <section id="stage">
-    <div id="toolbar">
-      <span id="fileName"></span>
-      <select id="engine" title="布局引擎">
-        <option value="dot" selected>dot（分层）</option>
-        <option value="neato">neato（力导向）</option>
-        <option value="fdp">fdp</option>
-        <option value="sfdp">sfdp</option>
-        <option value="twopi">twopi（径向）</option>
-        <option value="circo">circo（环形）</option>
-        <option value="patchwork">patchwork</option>
-        <option value="osage">osage</option>
-      </select>
-      <button id="btnZoomIn" title="放大">＋</button>
-      <button id="btnZoomOut" title="缩小">－</button>
-      <button id="btnFit" title="适应窗口">适应</button>
-      <span id="stats"></span>
+  <div class="pane" id="paneSrc">
+    <div class="pane-label">
+      <span class="full">源文件 (DOT)</span><span class="min-txt">源文件</span>
+      <span class="stats" id="statsSrc"></span>
+      <button class="minBtn" id="minSrcBtn" title="最小化/还原源文件区">—</button>
+    </div>
+    <textarea id="src" spellcheck="false" placeholder="在此输入 Graphviz DOT 源码…"></textarea>
+  </div>
+  <div class="pane" id="panePv">
+    <div class="pane-label">
+      <span class="full">预览</span><span class="min-txt">预览</span>
+      <span class="stats" id="statsPv"></span>
+      <button class="minBtn" id="minPvBtn" title="最小化/还原预览区">—</button>
     </div>
     <div id="canvas">
       <div id="viewport"><div id="svgHolder"></div></div>
       <div id="empty">
         <div class="big">📊</div>
-        <div>拖拽 Graphviz DOT 文件到此处，或点击上方按钮打开</div>
+        <div>拖拽 DOT 文件到此处，或点击"打开"，直接在左侧编辑</div>
       </div>
       <div id="error"><div><b>渲染失败</b></div><pre id="errorMsg"></pre></div>
     </div>
-  </section>
-</div>
+  </div>
+</main>
 
 <script src="./vendor/graphviz.js"></script>
 <script type="module">
 const { Graphviz } = globalThis.__gv_export;
 
-
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), viewport = $('viewport'), holder = $('svgHolder');
+const srcEl = $('src');
 
 let gv = null;
 const ensureGV = () => gv || (gv = Graphviz.load());
@@ -138,16 +190,16 @@ const applyView = () => {
   viewport.style.transform =
     `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
 };
-const setZoom = k => {
-  k = Math.min(8, Math.max(0.02, k));
-  const r = canvas.getBoundingClientRect();
-  zoomAt(r.width / 2, r.height / 2, k);
-};
 const zoomAt = (mx, my, k) => {
+  k = Math.min(8, Math.max(0.02, k));
   view.x = mx - (mx - view.x) * (k / view.k);
   view.y = my - (my - view.y) * (k / view.k);
   view.k = k;
   applyView();
+};
+const setZoom = k => {
+  const r = canvas.getBoundingClientRect();
+  zoomAt(r.width / 2, r.height / 2, k);
 };
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -177,7 +229,7 @@ function fit() {
   const el = holder.firstElementChild;
   if (!el) return;
   // SVG 实际渲染尺寸（Graphviz 输出的 width/height 是 pt，1pt=4/3px，
-  // clientWidth/Height 是真实 CSS px；仅在 jsdom/无布局时回退到属性值）
+  // clientWidth/Height 是真实 CSS px；仅在无布局环境回退到属性值）
   const w = el.clientWidth || parseFloat(el.getAttribute('width')) * 4 / 3;
   const h = el.clientHeight || parseFloat(el.getAttribute('height')) * 4 / 3;
   if (!w || !h) return;
@@ -190,48 +242,82 @@ function fit() {
 }
 
 /* ---------- 渲染 ---------- */
-let lastSource = '';
-async function render(source, name) {
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
+  const source = srcEl.value;
   $('error').style.display = 'none';
   $('empty').style.display = 'none';
-  $('fileName').textContent = name;
-  $('stats').textContent = '渲染中…';
+  $('statsPv').textContent = '渲染中…';
   const t0 = performance.now();
   try {
     const g = await ensureGV();
     const svg = g.layout(source, 'svg', $('engine').value);
+    if (seq !== renderSeq) return; // 编辑过快，丢弃过期结果
+    if (!svg) {
+      holder.innerHTML = '';
+      $('statsPv').textContent = '（空输入）';
+      return;
+    }
     holder.innerHTML = svg;
-    let stats = `${(performance.now() - t0).toFixed(0)} ms`;
+    let st = (performance.now() - t0).toFixed(0) + ' ms';
     try {
       const graph = g.read(source);
-      stats += ` · ${graph.nodeCount()} 节点 / ${graph.edgeCount()} 边`;
+      st += ` · ${graph.nodeCount()} 节点 / ${graph.edgeCount()} 边`;
     } catch {}
-    stats += ` · ${$('engine').value}`;
-    $('stats').textContent = stats;
+    $('statsPv').textContent = st;
     fit();
   } catch (err) {
+    if (seq !== renderSeq) return;
     holder.innerHTML = '';
-    $('stats').textContent = '';
+    $('statsPv').textContent = '';
     $('errorMsg').textContent = String(err && err.message || err);
     $('error').style.display = 'flex';
   }
 }
 
+let timer = null;
+srcEl.addEventListener('input', () => {
+  updateStats();
+  clearTimeout(timer);
+  timer = setTimeout(render, 200);
+});
+
+function updateStats() {
+  const lines = srcEl.value ? srcEl.value.split('\n').length : 0;
+  $('statsSrc').textContent = `${lines} 行 · ${srcEl.value.length} 字符`;
+}
+
+/* ---------- 文件名 ---------- */
+function setFileName(name) {
+  $('fileName').textContent = name || '';
+  $('fileName').title = name || '';
+}
+
 /* ---------- 文件来源 ---------- */
-async function renderFile(file) {
-  lastSource = await file.text();
-  render(lastSource, file.name);
+let currentName = '未命名.dot';
+async function loadFile(file) {
+  srcEl.value = await file.text();
+  setFileName(file.name);
+  updateStats();
+  render();
 }
 $('fileInput').addEventListener('change', async e => {
   const f = e.target.files[0];
-  if (f) await renderFile(f);
+  if (f) await loadFile(f);
   e.target.value = '';
 });
 $('btnFile').addEventListener('click', () => $('fileInput').click());
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+    e.preventDefault();
+    $('fileInput').click();
+  }
+});
 
 async function openDir() {
   if (!window.showDirectoryPicker) {
-    alert('当前浏览器不支持文件夹选择（需 Chrome/Edge），请用"打开文件"。');
+    alert('当前浏览器不支持文件夹选择（需 Chrome/Edge），请用"打开"。');
     return;
   }
   const dir = await window.showDirectoryPicker();
@@ -244,19 +330,18 @@ async function openDir() {
     if (h.kind === 'file') names.push(name);
   }
   names.sort((a, b) => a.localeCompare(b, 'zh'));
-  const files = names.slice(0, 2000);
-  for (const name of files) {
+  for (const name of names.slice(0, 2000)) {
     const li = document.createElement('li');
     li.textContent = name;
     li.title = name;
     li.addEventListener('click', async () => {
       list.querySelector('.active')?.classList.remove('active');
       li.classList.add('active');
-      renderFile(await (await dir.getFileHandle(name)).getFile());
+      await loadFile(await (await dir.getFileHandle(name)).getFile());
     });
     list.appendChild(li);
   }
-  if (!files.length) {
+  if (!names.length) {
     const li = document.createElement('li');
     li.textContent = '（空目录）';
     li.style.color = '#8c959f';
@@ -271,24 +356,32 @@ async function openDir() {
 }
 $('btnDir').addEventListener('click', openDir);
 
-$('engine').addEventListener('change', () => {
-  lastSource && render(lastSource, $('fileName').textContent);
-});
+$('engine').addEventListener('change', render);
 $('btnZoomIn').addEventListener('click', () => setZoom(view.k * 1.25));
 $('btnZoomOut').addEventListener('click', () => setZoom(view.k / 1.25));
 $('btnFit').addEventListener('click', fit);
-$('btnSample').addEventListener('click', () => renderFileText(SAMPLE, '示例.dot'));
-window.addEventListener('drop', e => {
+
+/* ---------- 分区最小化 / 还原 ---------- */
+function bindMinBtn(btnId, paneId) {
+  const btn = $(btnId), pane = $(paneId);
+  btn.addEventListener('click', () => {
+    const min = pane.classList.toggle('minimized');
+    btn.textContent = min ? '□' : '—';
+    btn.title = min ? '还原' : '最小化';
+  });
+}
+bindMinBtn('minSrcBtn', 'paneSrc');
+bindMinBtn('minPvBtn', 'panePv');
+
+/* ---------- 拖拽 ---------- */
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
   e.preventDefault();
   const f = e.dataTransfer?.files?.[0];
-  if (f) renderFile(f);
+  if (f) loadFile(f);
 });
-window.addEventListener('dragover', e => e.preventDefault());
-function renderFileText(source, name) {
-  lastSource = source;
-  render(source, name);
-}
 
+/* ---------- 示例 ---------- */
 const SAMPLE = `digraph pipeline {
   rankdir=LR;
   node [shape=box, style="rounded,filled", fillcolor="#e8f0fe", fontname="sans-serif"];
@@ -296,9 +389,8 @@ const SAMPLE = `digraph pipeline {
   下载 -> 解压
   解压 -> 校验
   校验 -> 构建
-  校验 -> 文档
   构建 -> 测试
-  构建 -> 打包
+  构建 -> 文档
   测试 -> 打包
   打包 -> 发布 [shape=ellipse, fillcolor="#e6f4ea"]
   subgraph cluster_ci {
@@ -306,6 +398,18 @@ const SAMPLE = `digraph pipeline {
     测试; 打包
   }
 }`;
+$('btnSample').addEventListener('click', () => {
+  srcEl.value = SAMPLE;
+  setFileName('示例.dot');
+  updateStats();
+  render();
+});
+
+// 初始：载入示例
+srcEl.value = SAMPLE;
+setFileName('示例.dot');
+updateStats();
+render();
 </script>
 </body>
 </html>
